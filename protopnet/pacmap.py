@@ -22,8 +22,10 @@ log = logging.getLogger(__name__)
 def prototype_labels_and_num_classes(ppnet) -> Tuple[torch.Tensor, int]:
     """
     Returns the class label used to color each prototype and the number of classes.
-    Models whose prototypes are shared between classes (e.g. ProtoPool) provide
-    `prototype_primary_classes()`; otherwise the one-hot prototype class identity is used.
+
+    Prefer ``prototype_primary_classes()`` when present (shared-pool models where a
+    prototype can belong to multiple classes). Otherwise fall back to argmax of the
+    head's one-hot ``prototype_class_identity``.
     """
     if hasattr(ppnet, "prototype_primary_classes"):
         return ppnet.prototype_primary_classes()

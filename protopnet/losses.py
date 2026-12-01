@@ -129,12 +129,11 @@ class L1CostClassConnectionLayer(nn.Module):
 
     def forward(self, model: "ProtoPNet"):
         if self.negative_classes_only:
-            head = model.prototype_prediction_head
-            # ProtoPool connects class slots (not prototypes) to classes
-            class_identity = getattr(head, "slot_class_identity", None)
-            if class_identity is None:
-                class_identity = head.prototype_class_identity
-            weights = head.class_connection_layer.weight * (1 - class_identity.T)
+            # Heads expose prototype_class_identity as [num_inputs, num_classes], where
+            # num_inputs is prototypes (ProtoPNet) or class slots (ProtoPool).
+            weights = model.prototype_prediction_head.class_connection_layer.weight * (
+                1 - model.prototype_prediction_head.prototype_class_identity.T
+            )
         else:
             weights = model.prototype_prediction_head.class_connection_layer.weight
 

@@ -105,6 +105,8 @@ class ProtoPNet(nn.Module):
         prototype_similarities = prototype_layer_output_dict["prototype_activations"]
         if "offsets" in prototype_layer_output_dict:
             kwargs["offsets"] = prototype_layer_output_dict["offsets"]
+        # Optional layer output used by ProtoPool (and any future head that mixes raw
+        # distances). Absent for standard class-specific prototype layers.
         if "prototype_distances" in prototype_layer_output_dict:
             kwargs["prototype_distances"] = prototype_layer_output_dict[
                 "prototype_distances"
@@ -450,14 +452,21 @@ class ProtoPNet(nn.Module):
         self, prototype_activations: torch.Tensor
     ) -> torch.Tensor:
         """
-        Returns prototype activations laid out class-major, i.e. (batch, num_classes * metric_prototypes_per_class(), H, W),
-        as expected by the part stability and consistency metrics.
+        Returns prototype activations laid out class-major, i.e.
+        ``(batch, num_classes * metric_prototypes_per_class(), H, W)``, as expected by
+        the part stability and consistency metrics.
+
+        Default: identity (class-specific layers already emit that layout). Shared-pool
+        models override this to reindex pool activations into per-class slots.
         """
         return prototype_activations
 
     def metric_prototypes_per_class(self) -> int:
         """
-        The number of prototypes per class in the layout returned by `class_major_prototype_activations`.
+        The number of prototypes per class in the layout returned by
+        ``class_major_prototype_activations``. Used by eval/metrics instead of reading
+        ``prototype_layer.num_prototypes_per_class`` directly, which shared-pool models
+        may not define.
         """
         return self.prototype_layer.num_prototypes_per_class
 

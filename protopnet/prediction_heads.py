@@ -134,6 +134,7 @@ class ProtoPoolPredictionHead(nn.Module):
         )
         nn.init.xavier_normal_(self.proto_presence, gain=1.0)
 
+        # Slot-to-class identity: slot j belongs to class j // num_descriptive.
         slot_class_identity = torch.zeros(num_classes * num_descriptive, num_classes)
         for j in range(num_classes * num_descriptive):
             slot_class_identity[j, j // num_descriptive] = 1
@@ -157,6 +158,18 @@ class ProtoPoolPredictionHead(nn.Module):
     @property
     def num_prototypes(self) -> int:
         return self.proto_presence.shape[1]
+
+    @property
+    def prototype_class_identity(self) -> torch.Tensor:
+        """
+        Alias of `slot_class_identity` shaped [num_slots, num_classes].
+
+        Shared infrastructure (notably L1CostClassConnectionLayer) expects heads to expose
+        `prototype_class_identity` as the correct-class mask for class-connection weights.
+        ProtoPool's linear layer maps slots→classes, so the slot identity is the right mask
+        and keeps that shared loss free of ProtoPool-specific branches.
+        """
+        return self.slot_class_identity
 
     def _distance_to_similarity(self, distances: torch.Tensor) -> torch.Tensor:
         return torch.log((distances + 1) / (distances + self.epsilon_val))

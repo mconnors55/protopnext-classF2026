@@ -483,9 +483,11 @@ def local_analysis(
         ]
         predictions = torch.argmax(model_outputs["logits"], dim=1)
 
+        # Shared-pool models (ProtoPool) expose effective_class_connections() so we can
+        # rank prototypes by contribution to the predicted class rather than by raw
+        # similarity alone (a prototype may connect to several classes via different slots).
         uses_effective_connections = hasattr(model, "effective_class_connections")
         if uses_effective_connections:
-            # prototypes are shared between classes, so rank them by their contribution to the prediction
             class_connections = model.effective_class_connections().detach()
             contributions = similarity_score_to_each_prototype * class_connections[
                 predictions

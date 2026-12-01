@@ -309,7 +309,12 @@ class InterpretableTrainingMetrics(TrainingMetrics):
 
     def _class_major_activations(self, prototype_activations: torch.Tensor):
         """
-        Lays out prototype activations class-major (num_classes * proto_per_class), as the part metrics expect.
+        Lays out prototype activations class-major (num_classes * proto_per_class).
+
+        Part stability/consistency index activations as contiguous per-class blocks.
+        Class-specific ProtoPNet layers already emit that layout; shared-pool models
+        (e.g. ProtoPool) override ``class_major_prototype_activations`` to gather the
+        assigned slots instead of teaching these metrics about pooling.
         """
         class_major = getattr(self.protopnet, "class_major_prototype_activations", None)
         if class_major is None:

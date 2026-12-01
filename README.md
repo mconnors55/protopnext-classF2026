@@ -2,7 +2,7 @@
 
 **This is a prerelease codebase. All APIs, interfaces, and implementations are subject to change without notice.**
 
-ProtoPNext is a research library for prototypical part networks (PPNs) that provides implementations of various prototype-based interpretable models including ProtoPNet, TesNet, Deformable ProtoPNet, ProtoTree, and ST-ProtoPNet.
+ProtoPNext is a research library for prototypical part networks (PPNs) that provides implementations of various prototype-based interpretable models including ProtoPNet, TesNet, Deformable ProtoPNet, ProtoTree, ST-ProtoPNet, and ProtoPool.
 
 ## Installing
 
@@ -180,6 +180,9 @@ python -m protopnet train-protopnet --dataset cub200 --backbone resnet50
 # Train deformable ProtoPNet  
 python -m protopnet train-deformable --dataset cub200 --activation-function cosine
 
+# Train ProtoPool (shared prototype pool; see below)
+python -m protopnet train-protopool --dataset cub200_cropped --backbone "resnet50[pretraining=inaturalist]"
+
 # Evaluate models
 python -m protopnet eval models.csv --dataset cub200 --output results.csv
 
@@ -189,33 +192,37 @@ python -m protopnet visualization model.pth --dataset cub200
 
 ### ProtoPool
 
-`train-protopool` trains ProtoPool [8], ported from [gmum/ProtoPool](https://github.com/gmum/ProtoPool).
-Its prototypes are shared between classes: each class has `--num-descriptive` slots, and each slot learns which prototype of the pool it uses, through a Gumbel-softmax whose scale is annealed over `--gumbel-epochs`.
-At projection the assignment becomes hard (argmax), and each prototype is pushed only onto images of the classes that use it.
+`train-protopool` trains ProtoPool [8] (shared prototype pool + per-class slot assignment), ported from [gmum/ProtoPool](https://github.com/gmum/ProtoPool). Architecture, schedule details, and known differences from the original code live in `protopnet.models.protopool` and `protopnet.train_protopool`.
 
-The schedule is warm-up (frozen backbone), joint, one projection, then last-layer fine-tuning.
-`--iterative-push-cycles N` adds N extra (last-only, joint, project) cycles after the first projection, with the slot assignment frozen.
-
-Paper-like hyperparameters (the defaults follow the original code, see below):
+**Recommended first runs** (paper-like pool sizes; defaults otherwise follow the original code’s `--lr 1e-3`):
 
 ```bash
-# CUB-200-2011
-python -m protopnet train-protopool --dataset cub200_cropped --backbone "resnet50[pretraining=inaturalist]" \
+# CUB-200-2011 (cropped)
+python -m protopnet train-protopool --dataset cub200_cropped \
+    --backbone "resnet50[pretraining=inaturalist]" \
     --num-prototypes 202 --num-descriptive 10 --proto-channels 256
 
-# Stanford Cars
+# Stanford Cars (cropped)
 python -m protopnet train-protopool --dataset cars_cropped --backbone resnet50 \
     --num-prototypes 195 --num-descriptive 10 --proto-channels 128
+
+# Smoke / short debug run (exercises all phases quickly)
+python -m protopnet train-protopool --dataset cub200_cropped --verify
 ```
 
-Known differences from the original run:
+Useful knobs (full list: `python -m protopnet train-protopool --help`):
 
-- The defaults follow the original code (`--lr 1e-3`), not supplementary Table 6 of the paper. The paper uses warm-up and joint learning rates of 1.5e-3 (add-on, pool) and 5e-5 (backbone), halves the joint learning rate every 5 epochs, and fine-tunes the last layer for 15 epochs at 1e-4 without weight decay or decay schedule. `--lr 5e-4 --joint-lr-gamma 0.5 --last-only-epochs 15 --last-only-lr-gamma 1 --last-only-weight-decay 0` reproduces those, except the last-layer learning rate becomes 5e-5.
-- The original augments the training set offline (many copies of each image, with ProtoPNet's `img_aug.py`), so one of its epochs is many more steps than a ProtoPNext epoch, which augments on the fly. Epoch counts (warm-up, joint, Gumbel annealing, StepLR steps) do not carry over 1:1; scale them with `--phase-multiplier`.
-- The original selects its best model and early-stops on the test set and decays the learning rate on plateaus. ProtoPNext early-stops on the validation set and has no plateau decay.
-- The original applies Gumbel noise at evaluation time. Here evaluation uses the noise-free `softmax(proto_presence * scale / tau)`.
-- The original uses the 180-epoch iNaturalist ResNet-50 checkpoint; ProtoPNext loads the 90-epoch one.
-- The original's unused `alfa` parameter (`--use_thresh`) is omitted.
+| Flag | Role |
+| --- | --- |
+| `--num-prototypes` / `--num-descriptive` | Shared pool size `P` and slots per class `N` |
+| `--warm-epochs` / `--joint-epochs` / `--last-only-epochs` | Schedule lengths (warm → joint → project → last-only) |
+| `--gumbel-epochs` / `--gumbel` / `--no-gumbel` | Soft assignment annealing |
+| `--iterative-push-cycles` | Extra (last-only, joint, project) cycles after the first projection |
+| `--mixup` / `--no-mixup` | Training-batch mixup |
+| `--phase-multiplier` | Scales all epoch counts (and StepLR / Gumbel lengths); use small values for quick experiments |
+| `--lr`, `--joint-lr-gamma`, `--last-only-lr-gamma`, `--last-only-weight-decay` | Base LR and decay (see `train_protopool` for paper-Table-6-style settings) |
+
+Eval and visualization use the same entrypoints as other models (`eval`, `visualization`) with a saved ProtoPool checkpoint.
 
 ## Datasets
 
@@ -264,4 +271,4 @@ For example, the `ProtoPNetTrainingSchedule` has the following layout:
 6. Huang et al. Evaluation and improvement of interpretability for self-explainable part-prototype networks. ICCV, 2023.
 7. Willard et al. This looks better than that: Better interpretable models with protopnext. arXiv preprint arXiv:2406.14675 (2024).
 8. Rymarczyk et al. Interpretable image classification with differentiable prototypes assignment. ECCV, 2022.
-8. Moffett et al. Cosine Similarity is Almost All You Need (for Prototypical-Part Models). WACV, 2026.
+9. Moffett et al. Cosine Similarity is Almost All You Need (for Prototypical-Part Models). WACV, 2026.

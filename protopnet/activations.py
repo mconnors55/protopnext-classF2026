@@ -87,6 +87,14 @@ class CosPrototypeActivation:
 
 
 class L2Activation:
+    """
+    Log-similarity of squared L2 distance (classic ProtoPNet activation).
+
+    ``distances`` and ``distances_to_activations`` are split so ProtoPool can mix raw
+    distances through its slot assignment before converting to similarities. ``__call__``
+    preserves the previous single-step behavior for all other models.
+    """
+
     def __init__(self, epsilon_val=1e-4):
         self.epsilon_val = epsilon_val
 

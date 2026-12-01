@@ -90,3 +90,5 @@ plops/*
 pretrained_models/**
 
 *.pkl
+
+CUB_200_2011/**

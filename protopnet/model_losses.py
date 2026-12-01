@@ -48,6 +48,8 @@ class LinearBatchLoss(nn.Module):
             current_loss_args = {
                 req: kwargs[req] for req in loss_component.loss.required_forward_results
             }
+            # Optional batch fields (e.g. mixup_target_b / mixup_lambda) keep losses like
+            # MixupCrossEntropyCost usable without forking the shared LinearBatchLoss API.
             for opt in getattr(loss_component.loss, "optional_forward_results", ()):
                 if opt in kwargs:
                     current_loss_args[opt] = kwargs[opt]

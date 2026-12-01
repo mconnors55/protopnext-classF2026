@@ -3,6 +3,47 @@ ProtoPool: Interpretable Image Classification with Differentiable Prototypes Ass
 (Rymarczyk et al., ECCV 2022, https://arxiv.org/abs/2112.02902).
 
 Ported from https://github.com/gmum/ProtoPool (`PrototypeChooser` in model.py, training loop in main.py).
+CLI entrypoint: ``python -m protopnet train-protopool`` (see ``protopnet.train_protopool``).
+
+Architecture overview
+---------------------
+Unlike class-specific ProtoPNet prototypes, ProtoPool keeps a shared pool:
+
+1. ``ProtoPoolPrototypeLayer`` — ``num_prototypes`` shared latent prototypes; returns both
+   log-similarities and raw squared L2 distances. Projection is class-restricted via
+   ``prototype_allowed_classes`` (only images of classes that use a prototype).
+2. ``ProtoPoolPredictionHead`` — each class has ``num_descriptive`` slots; soft/hard
+   assignment over the pool lives in ``proto_presence`` ([C, P, N]). Distances are mixed
+   through the assignment, converted to focal similarity, then a linear layer maps the
+   ``C * N`` slot similarities to class logits.
+3. At projection the assignment becomes hard (argmax). Optional iterative push cycles
+   keep that hard assignment frozen while re-running last-only / joint / project.
+
+Training schedule (``ProtoPoolTrainingSchedule``): warm-up (frozen backbone) → joint →
+project → last-only. Gumbel scale annealing and mixup are handled by
+``ProtoPoolBackpropPhase``.
+
+Related pieces elsewhere: ProtoPool-specific losses in ``protopnet.losses``
+(``ProtoPoolClusterCost``, ``ProtoPoolSeparationCost``, ``SlotOrthogonalityLoss``,
+``MixupCrossEntropyCost``).
+
+Shared-infrastructure hooks
+---------------------------
+Wherever possible ProtoPool is additive. A few shared call sites use optional hooks so
+metrics/viz/eval work when prototypes are shared rather than class-partitioned. Prefer
+overriding these instead of adding ``if model_type`` branches:
+
+- ``class_major_prototype_activations`` / ``metric_prototypes_per_class`` — part
+  stability/consistency expect class-major activations ``(B, C * protos_per_class, H, W)``.
+  ProtoPool gathers the ``C * N`` assigned slots from the shared pool.
+- ``prototype_primary_classes`` — PaCMAP coloring when a prototype can belong to several classes.
+- ``effective_class_connections`` — local analysis ranks prototypes by contribution to the
+  predicted class when connections are slot-mediated.
+- ``L2Activation.distances`` / ``distances_to_activations`` — head mixes raw distances
+  before log-similarity; ``__call__`` behavior for other models is unchanged.
+- Head ``prototype_class_identity`` aliases ``slot_class_identity`` so
+  ``L1CostClassConnectionLayer`` stays model-agnostic.
+- Forward dict may include ``prototype_distances`` when the prototype layer provides it.
 """
 
 import logging
@@ -36,6 +77,19 @@ log = logging.getLogger(__name__)
 
 
 class ProtoPool(ProtoPNet):
+    """
+    Shared-prototype ProtoPNet variant with differentiable slot assignment.
+
+    Parameters
+    ----------
+    num_prototypes:
+        Size of the shared prototype pool (``P``).
+    num_descriptive:
+        Slots per class (``N``). Total slot similarities feeding the last layer: ``C * N``.
+    tau:
+        Gumbel-softmax temperature used while the assignment is soft.
+    """
+
     def __init__(
         self,
         backbone: EmbeddedBackbone,
@@ -184,16 +238,24 @@ class ProtoPool(ProtoPNet):
     def class_major_prototype_activations(
         self, prototype_activations: torch.Tensor
     ) -> torch.Tensor:
+        """
+        Map shared-pool activations ``(B, P, H, W)`` to the class-major layout
+        ``(B, C * N, H, W)`` expected by part stability/consistency metrics, by gathering
+        the prototype currently assigned to each class slot.
+        """
         slot_indices = self.slot_prototype_indices().flatten()
         return prototype_activations[:, slot_indices.to(prototype_activations.device)]
 
     def metric_prototypes_per_class(self) -> int:
+        """Part metrics treat each class as having ``num_descriptive`` prototypes (slots)."""
         return self.num_descriptive
 
     def prototype_primary_classes(self) -> Tuple[torch.Tensor, int]:
         """
-        Returns: the primary class of each prototype (the class with most slots using it, ties and unused
-            prototypes broken by the soft assignment mass), and the number of classes.
+        Primary class label per pool prototype for PaCMAP coloring.
+
+        Uses hard slot usage counts, with soft assignment mass as a tie-break for unused
+        or equally shared prototypes. Returns ``(labels[P], num_classes)``.
         """
         soft_mass = (
             torch.softmax(self.prototype_prediction_head.proto_presence.detach(), dim=1)

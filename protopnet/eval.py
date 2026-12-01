@@ -28,7 +28,10 @@ def run_simple_eval_epoch(model, dataloader, num_classes, device, acc_only=False
     Run a simple evaluation loop.
 
     Args:
-    - model: The model you want to evaluation. Unless acc_only, it uses model.metric_prototypes_per_class().
+    - model: The model you want to evaluation. Unless acc_only, it uses
+        ``model.metric_prototypes_per_class()`` (shared-pool models override this so
+        part metrics see slots-per-class rather than a missing
+        ``num_prototypes_per_class`` on the layer).
     - dataloader: The evaluation dataloader.
     - num_classes: The total number of classes in the evaluation dataloader, to initiate InterpretableTrainingMetrics.
 

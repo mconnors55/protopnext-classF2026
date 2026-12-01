@@ -1,3 +1,38 @@
+"""
+CLI to train ProtoPool (Rymarczyk et al., ECCV 2022).
+
+Usage
+-----
+::
+
+    python -m protopnet train-protopool --help
+    python -m protopnet train-protopool --dataset cub200_cropped \\
+        --backbone "resnet50[pretraining=inaturalist]" \\
+        --num-prototypes 202 --num-descriptive 10 --proto-channels 256
+
+Schedule: warm-up → joint → project → last-only. ``--iterative-push-cycles N`` adds N
+extra (last-only, joint, project) cycles after the first projection. ``--phase-multiplier``
+scales every epoch count (phase lengths, Gumbel annealing, StepLR step sizes).
+
+Defaults follow the original ProtoPool *code* (``--lr 1e-3``), not paper Table 6.
+Paper-like LRs (except last-layer becomes ``5e-5`` rather than ``1e-4``)::
+
+    --lr 5e-4 --joint-lr-gamma 0.5 --last-only-epochs 15 \\
+    --last-only-lr-gamma 1 --last-only-weight-decay 0
+
+Known differences from gmum/ProtoPool
+-------------------------------------
+- Offline multi-copy augmentation vs ProtoPNext on-the-fly aug: epoch counts do not
+  transfer 1:1; scale with ``--phase-multiplier``.
+- Early-stopping / best-model selection use the validation set (original used test) and
+  there is no plateau LR decay.
+- Eval uses noise-free ``softmax(proto_presence * scale / tau)`` (original applied Gumbel noise).
+- iNaturalist ResNet-50 is the 90-epoch checkpoint (original used 180-epoch).
+- Unused original ``alfa`` / ``--use_thresh`` is omitted.
+
+Model architecture and shared-infra hooks: ``protopnet.models.protopool``.
+"""
+
 import json
 import logging
 
@@ -139,10 +174,13 @@ def run(
     Train a ProtoPool (https://arxiv.org/abs/2112.02902).
 
     Defaults follow the original implementation (https://github.com/gmum/ProtoPool):
-    learning rates are relative to --lr (add-on, prototypes and slot assignment 3*lr, backbone and last layer lr/10),
-    the joint phase decays by --joint-lr-gamma every 5 epochs, and the last layer is fine-tuned for --last-only-epochs.
+    learning rates are relative to --lr (add-on, prototypes and slot assignment 3*lr,
+    backbone and last layer lr/10), the joint phase decays by --joint-lr-gamma every 5
+    epochs, and the last layer is fine-tuned for --last-only-epochs.
 
-    --phase-multiplier scales every epoch count: phase lengths, Gumbel annealing and the StepLR step sizes.
+    --phase-multiplier scales every epoch count: phase lengths, Gumbel annealing and the
+    StepLR step sizes. See this module's docstring for recommended commands, paper-like
+    LR flags, and known differences from the original run.
     """
     if fa_coef is not None:
         raise click.BadParameter(

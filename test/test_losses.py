@@ -1689,11 +1689,13 @@ def test_mixup_cross_entropy():
     )
 
 
-def test_l1_uses_slot_class_identity_for_protopool():
+def test_l1_uses_protopool_prototype_class_identity_alias():
+    """ProtoPool exposes slot identity as prototype_class_identity for shared L1 masking."""
     head = ProtoPoolPredictionHead(num_classes=2, num_prototypes=3, num_descriptive=2)
     with torch.no_grad():
         head.class_connection_layer.weight.fill_(1.0)
     model = Mock()
     model.prototype_prediction_head = head
+    assert torch.equal(head.prototype_class_identity, head.slot_class_identity)
     # 2 classes x 4 slots, of which 2 per class are off-class
     assert L1CostClassConnectionLayer()(model).item() == pytest.approx(4.0)
