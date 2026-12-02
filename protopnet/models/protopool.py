@@ -430,11 +430,21 @@ class ProtoPoolTrainingSchedule(TrainingSchedule):
             - last layer: lr / 10
 
         Args:
+            - model: ProtoPool model whose layers are wired into the phase optimizers
+            - train_loader: dataloader for warm / joint / last-only backprop phases
+            - val_loader: dataloader for the default eval phase
+            - project_loader: dataloader used by ProjectPhase
+            - loss: batch + model loss for warm and joint (and post-projection joint) phases
+            - last_only_loss: loss for last-only phases; defaults to `loss` when None
+            - num_accumulation_batches: gradient accumulation steps per optimizer update
+            - lr: base learning rate (other groups are multiples of this)
+            - weight_decay: weight decay for backbone and add-on parameter groups
             - num_warm_epochs: epochs training the add-on layers, prototypes and slot assignment with a frozen backbone
             - num_joint_epochs: epochs also training the backbone, before the (first) projection
             - joint_lr_step_size, joint_lr_step_gamma: StepLR for the joint phase
             - num_last_only_epochs: epochs fine-tuning only the last layer after the final projection
             - last_only_lr_step_size, last_only_lr_step_gamma: StepLR for the last-only phase
+            - last_only_weight_decay: weight decay for the last-layer parameter group
             - gumbel_schedule: Gumbel scale annealing for the slot assignment. None or disabled uses a plain softmax.
             - mixup_alpha: mixup Beta(alpha, alpha) parameter for training batches. None or 0 disables mixup.
             - iterative_push_cycles: if > 0, repeat (last_only, joint, project) this many times after the first projection.
@@ -442,6 +452,9 @@ class ProtoPoolTrainingSchedule(TrainingSchedule):
                 with a constant learning rate of `iterative_joint_lr_multiplier` times the joint learning rates,
                 so decay does not compound across cycles.
             - iterative_joint_epochs: joint epochs in each iterative cycle
+            - iterative_joint_lr_multiplier: scales `lr` for the post-projection joint optimizer
+            - phase_config_kwargs: extra kwargs forwarded into every Classification*Phase (e.g. device)
+            - extra_training_metrics: optional metrics computed alongside the phase loss
         """
         if last_only_loss is None:
             last_only_loss = loss

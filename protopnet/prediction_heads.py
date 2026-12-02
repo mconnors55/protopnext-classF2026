@@ -6,6 +6,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .activations import L2Activation
+
 log = logging.getLogger(__name__)
 
 
@@ -123,7 +125,7 @@ class ProtoPoolPredictionHead(nn.Module):
         self.num_classes = num_classes
         self.num_descriptive = num_descriptive
         self.tau = tau
-        self.epsilon_val = epsilon_val
+        self._l2_activation = L2Activation(epsilon_val=epsilon_val)
         self.incorrect_class_connection = incorrect_class_connection
 
         self.gumbel_scale = 0.0
@@ -160,6 +162,14 @@ class ProtoPoolPredictionHead(nn.Module):
         return self.proto_presence.shape[1]
 
     @property
+    def epsilon_val(self) -> float:
+        return self._l2_activation.epsilon_val
+
+    @epsilon_val.setter
+    def epsilon_val(self, value: float):
+        self._l2_activation.epsilon_val = value
+
+    @property
     def prototype_class_identity(self) -> torch.Tensor:
         """
         Alias of `slot_class_identity` shaped [num_slots, num_classes].
@@ -170,9 +180,6 @@ class ProtoPoolPredictionHead(nn.Module):
         and keeps that shared loss free of ProtoPool-specific branches.
         """
         return self.slot_class_identity
-
-    def _distance_to_similarity(self, distances: torch.Tensor) -> torch.Tensor:
-        return torch.log((distances + 1) / (distances + self.epsilon_val))
 
     def slot_assignment(self) -> torch.Tensor:
         """
@@ -268,9 +275,8 @@ class ProtoPoolPredictionHead(nn.Module):
 
         min_mixed = torch.einsum("bp,cpn->bcn", min_distances, proto_presence)
         avg_mixed = torch.einsum("bp,cpn->bcn", avg_distances, proto_presence)
-        focal_similarity = self._distance_to_similarity(
-            min_mixed
-        ) - self._distance_to_similarity(avg_mixed)
+        to_sim = self._l2_activation.distances_to_activations
+        focal_similarity = to_sim(min_mixed) - to_sim(avg_mixed)
 
         logits = self.class_connection_layer(focal_similarity.flatten(start_dim=1))
 
@@ -285,10 +291,9 @@ class ProtoPoolPredictionHead(nn.Module):
         if kwargs.get("return_similarity_score_to_each_prototype", False) or kwargs.get(
             "return_incorrect_class_prototype_activations", False
         ):
-            output_dict["similarity_score_to_each_prototype"] = (
-                self._distance_to_similarity(min_distances)
-                - self._distance_to_similarity(avg_distances)
-            )
+            output_dict["similarity_score_to_each_prototype"] = to_sim(
+                min_distances
+            ) - to_sim(avg_distances)
 
         return output_dict
 

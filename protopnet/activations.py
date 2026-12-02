@@ -137,6 +137,11 @@ class L2Activation:
         return F.relu(distances)
 
     def distances_to_activations(self, distances: torch.Tensor):
+        """
+        Log-similarity of squared L2 distances: log((d + 1) / (d + epsilon)).
+
+        Returns: tensor with the same shape as ``distances``.
+        """
         return torch.log((distances + 1) / (distances + self.epsilon_val))
 
 

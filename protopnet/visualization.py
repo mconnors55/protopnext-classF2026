@@ -486,6 +486,10 @@ def local_analysis(
         # Shared-pool models (ProtoPool) expose effective_class_connections() so we can
         # rank prototypes by contribution to the predicted class rather than by raw
         # similarity alone (a prototype may connect to several classes via different slots).
+        # Merge note: PR #2 also rewrites this top-k block with last_layer_coef /
+        # sort_using_logit ranking. Whichever merges second must keep both paths —
+        # coef-based ranking for class-specific heads and contribution ranking for
+        # shared-pool models.
         uses_effective_connections = hasattr(model, "effective_class_connections")
         if uses_effective_connections:
             class_connections = model.effective_class_connections().detach()
